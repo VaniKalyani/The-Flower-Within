@@ -1,281 +1,173 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useRef, useEffect, useCallback } from "react";
+import {
+  QUESTIONS_PER_RUN, pickQuestions, rankFlowers, computeResult, pickTieBreaker, TIE_MARGIN, FLOWERS,
+} from "./quiz.js";
 
 // Base path GitHub Pages serves this project from (e.g. "/The-Flower-Within/").
-// Every public/ asset reference below is prefixed with this so it resolves
-// correctly whether the site is hosted at a domain root or a subpath.
 const BASE = import.meta.env.BASE_URL;
 
 /* ============================================================
    THE FLOWER WITHIN — a pressed-flower scrapbook personality game
+   Question content + scoring live in ./quiz.js
    ============================================================ */
 
 /* ---------------------------------------------------------
-   1. QUESTION DATA — 15 everyday situational questions,
-   each with 3 options contributing to hidden OCEAN + DiSC dimensions.
+   MUSIC — one looping instrumental, muted state remembered.
+   Browsers block autoplay, so playback starts from the first tap
+   ("Let's find out"), never on page load.
 --------------------------------------------------------- */
-const QUESTIONS = [
-  {
-    id: "q1",
-    prompt: "Your plans suddenly get cancelled. What do you do?",
-    options: [
-      { id: "a", text: "Make new plans.", scores: { openness: 2, dominance: 1, extraversion: 1 } },
-      { id: "b", text: "Enjoy some quiet time.", scores: { steadiness: 2, agreeableness: 1, neuroticism: -1 } },
-      { id: "c", text: "Get things done.", scores: { oceanC: 2, discC: 2, steadiness: 1 } },
-    ],
-  },
-  {
-    id: "q2",
-    prompt: "You're in a room where you don't know anyone. What do you do?",
-    options: [
-      { id: "a", text: "Introduce myself to someone.", scores: { extraversion: 2, influence: 2 } },
-      { id: "b", text: "Observe the room first.", scores: { openness: 1, oceanC: 2, discC: 1 } },
-      { id: "c", text: "Find someone approachable.", scores: { agreeableness: 2, steadiness: 1 } },
-    ],
-  },
-  {
-    id: "q3",
-    prompt: "Your friends can't decide where to eat.",
-    options: [
-      { id: "a", text: "Pick a place.", scores: { dominance: 2 } },
-      { id: "b", text: "Ask what everyone wants.", scores: { agreeableness: 2, influence: 1, steadiness: 1 } },
-      { id: "c", text: "Compare the options.", scores: { oceanC: 2, discC: 2 } },
-    ],
-  },
-  {
-    id: "q4",
-    prompt: "Someone suggests doing something you've never tried.",
-    options: [
-      { id: "a", text: '"Absolutely. Let\'s go!"', scores: { openness: 2, extraversion: 1, dominance: 1 } },
-      { id: "b", text: '"Tell me more first."', scores: { openness: 1, oceanC: 1, discC: 1 } },
-      { id: "c", text: '"Sure, let\'s plan the basics."', scores: { oceanC: 2, steadiness: 1, discC: 1 } },
-    ],
-  },
-  {
-    id: "q5",
-    prompt: "You suddenly have an entire day to yourself.",
-    options: [
-      { id: "a", text: "Explore somewhere new.", scores: { openness: 2, extraversion: 1, dominance: 1 } },
-      { id: "b", text: "Make plans with friends.", scores: { extraversion: 2, influence: 2 } },
-      { id: "c", text: "Work on something I've been meaning to.", scores: { oceanC: 2, discC: 2, steadiness: 1 } },
-    ],
-  },
-  {
-    id: "q6",
-    prompt: "A friend is having a terrible day.",
-    options: [
-      { id: "a", text: "Listen; I'm here for them.", scores: { agreeableness: 2, steadiness: 2 } },
-      { id: "b", text: "Cheer them up.", scores: { extraversion: 1, influence: 2 } },
-      { id: "c", text: "Help them figure it out.", scores: { dominance: 1, oceanC: 1, discC: 1 } },
-    ],
-  },
-  {
-    id: "q7",
-    prompt: "You walk into a shop you've never been to. What catches your attention first?",
-    options: [
-      { id: "a", text: "Something new and unusual.", scores: { openness: 2 } },
-      { id: "b", text: "Something beautiful.", scores: { openness: 1, extraversion: 1, agreeableness: 1 } },
-      { id: "c", text: "Something useful.", scores: { oceanC: 1, discC: 1 } },
-    ],
-  },
-  {
-    id: "q8",
-    prompt: "A friend strongly disagrees with you.",
-    options: [
-      { id: "a", text: "Stand by my point.", scores: { dominance: 2, neuroticism: 1 } },
-      { id: "b", text: "Understand their side.", scores: { agreeableness: 2, openness: 1, steadiness: 1 } },
-      { id: "c", text: "Think it over first.", scores: { openness: 1, oceanC: 1 } },
-    ],
-  },
-  {
-    id: "q9",
-    prompt: "You're planning a trip with friends.",
-    options: [
-      { id: "a", text: '"Let\'s pick a place and go."', scores: { dominance: 1, openness: 1 } },
-      { id: "b", text: '"Let\'s keep everyone happy."', scores: { agreeableness: 2, steadiness: 1 } },
-      { id: "c", text: '"Let\'s research first."', scores: { oceanC: 2, discC: 2 } },
-    ],
-  },
-  {
-    id: "q10",
-    prompt: 'Your friend says, "I have a crazy idea."',
-    options: [
-      { id: "a", text: '"Tell me everything!"', scores: { openness: 2, influence: 2 } },
-      { id: "b", text: '"What\'s the plan?"', scores: { oceanC: 1, discC: 2 } },
-      { id: "c", text: '"I\'m in. Let\'s do it!"', scores: { dominance: 2, extraversion: 1 } },
-    ],
-  },
-  {
-    id: "q11",
-    prompt: "Someone gives you unexpected criticism.",
-    options: [
-      { id: "a", text: '"What exactly did I do?"', scores: { oceanC: 1, discC: 2 } },
-      { id: "b", text: "Think about it first.", scores: { openness: 1, oceanC: 1 } },
-      { id: "c", text: "Talk it through.", scores: { agreeableness: 1, influence: 1, dominance: 1 } },
-    ],
-  },
-  {
-    id: "q12",
-    prompt: 'You\'re given a blank canvas and told, "Make whatever you want."',
-    options: [
-      { id: "a", text: "Start with my first idea.", scores: { openness: 1, dominance: 1 } },
-      { id: "b", text: "Experiment and see what happens.", scores: { openness: 2 } },
-      { id: "c", text: "Find references and plan.", scores: { oceanC: 2, discC: 2 } },
-    ],
-  },
-  {
-    id: "q13",
-    prompt: "Which would bother you the most?",
-    options: [
-      { id: "a", text: "Being told what to do.", scores: { dominance: 2 } },
-      { id: "b", text: "Unnecessary conflict.", scores: { agreeableness: 2, steadiness: 2 } },
-      { id: "c", text: "Someone being unreliable.", scores: { steadiness: 2, oceanC: 1 } },
-    ],
-  },
-  {
-    id: "q14",
-    prompt: "You're going somewhere you've never been.",
-    options: [
-      { id: "a", text: "Plan the essentials.", scores: { openness: 1, oceanC: 1 } },
-      { id: "b", text: "Research everything.", scores: { oceanC: 2, discC: 2 } },
-      { id: "c", text: "Just explore.", scores: { openness: 2 } },
-    ],
-  },
-  {
-    id: "q15",
-    prompt: "Imagine your personality is a place.",
-    options: [
-      { id: "a", text: "A bright, lively garden.", scores: { extraversion: 2, openness: 1, dominance: 1 } },
-      { id: "b", text: "A warm, welcoming home.", scores: { agreeableness: 2, steadiness: 2 } },
-      { id: "c", text: "A quiet studio full of ideas.", scores: { openness: 2, oceanC: 1, discC: 1 } },
-    ],
-  },
-];
-
-const DIMENSIONS = [
-  "openness", "oceanC", "extraversion", "agreeableness", "neuroticism",
-  "dominance", "influence", "steadiness", "discC",
-];
 
 /* ---------------------------------------------------------
-   2. FLOWER ARCHETYPE DATA
-   Result pages are pre-designed images in /public — this only
-   needs enough data to pick the closest match and find its image.
+   ARTWORK from public/icons/  — rename here if your files differ.
+   Any missing file silently falls back to the built-in drawing.
 --------------------------------------------------------- */
-const FLOWERS = [
-  {
-    id: "sunflower",
-    name: "Sunflower",
-    image: `${BASE}Sunflower.png`,
-    mobileImage: `${BASE}Sunflower_Mobile.png`,
-    saveImage: `${BASE}Sunflower_Save.png`,
-    mobileSaveImage: `${BASE}Sunflower_Mbl_Save.png`,
-    target: { openness: 6.85, oceanC: 1.39, extraversion: 7.55, agreeableness: 1.53, neuroticism: 10, dominance: 10, influence: 3.7, steadiness: 1, discC: 1.43 },
-  },
-  {
-    id: "rose",
-    name: "Rose",
-    image: `${BASE}Rose.png`,
-    mobileImage: `${BASE}Rose_Mobile.png`,
-    saveImage: `${BASE}Rose_Save.png`,
-    mobileSaveImage: `${BASE}Rose_Mbl_Save.png`,
-    target: { openness: 5.95, oceanC: 2.17, extraversion: 8.36, agreeableness: 6.82, neuroticism: 5.5, dominance: 2.69, influence: 7.3, steadiness: 5.5, discC: 2.71 },
-  },
-  {
-    id: "orchid",
-    name: "Orchid",
-    image: `${BASE}Orchid.png`,
-    mobileImage: `${BASE}Orchid_Mobile.png`,
-    saveImage: `${BASE}Orchid_Save.png`,
-    mobileSaveImage: `${BASE}Orchid_Mbl_Save.png`,
-    target: { openness: 4.15, oceanC: 8.04, extraversion: 1, agreeableness: 3.12, neuroticism: 5.5, dominance: 1.56, influence: 1, steadiness: 4.21, discC: 8.71 },
-  },
-  {
-    id: "hydrangea",
-    name: "Hydrangea",
-    image: `${BASE}Hydrangea.png`,
-    mobileImage: `${BASE}Hydrangea_Mobile.png`,
-    saveImage: `${BASE}Hydrangea_Save.png`,
-    mobileSaveImage: `${BASE}Hydrangea_Mbl_Save.png`,
-    target: { openness: 1.9, oceanC: 8.04, extraversion: 1, agreeableness: 3.12, neuroticism: 5.5, dominance: 2.69, influence: 1, steadiness: 4.86, discC: 8.29 },
-  },
-  {
-    id: "chrysanthemum",
-    name: "Chrysanthemum",
-    image: `${BASE}Chrysanthemum.png`,
-    mobileImage: `${BASE}Chrysanthemum_Mobile.png`,
-    saveImage: `${BASE}Chrysanthemum_Save.png`,
-    mobileSaveImage: `${BASE}Chrysanthemum_Mbl_Save.png`,
-    target: { openness: 3.25, oceanC: 3.35, extraversion: 1.82, agreeableness: 10, neuroticism: 1, dominance: 1.56, influence: 2.8, steadiness: 10, discC: 3.14 },
-  },
-];
+/* eslint-disable no-undef */
+const ICON_FILES = typeof __ICON_FILES__ !== "undefined" ? __ICON_FILES__ : [];
+const MUSIC_FILES = typeof __MUSIC_FILES__ !== "undefined" ? __MUSIC_FILES__ : [];
+const MUSIC_FILE = MUSIC_FILES.find((n) => /\.(mp3|m4a|ogg|wav|aac)$/i.test(n)) || "boba-date.mp3";
+const MUSIC_SRC = `${BASE}music/${encodeURIComponent(MUSIC_FILE)}`; // any audio file you drop in public/music/
+const IMG_RE = /\.(png|jpe?g|webp|svg|gif)$/i;
 
-/* ---------------------------------------------------------
-   3. SCORING ENGINE
---------------------------------------------------------- */
-function computeBounds() {
-  const bounds = {};
-  DIMENSIONS.forEach((d) => (bounds[d] = { min: 0, max: 0 }));
-  QUESTIONS.forEach((q) => {
-    DIMENSIONS.forEach((d) => {
-      const vals = q.options.map((o) => o.scores[d] || 0);
-      bounds[d].max += Math.max(0, ...vals, 0);
-      bounds[d].min += Math.min(0, ...vals, 0);
-    });
-  });
-  return bounds;
+// pick the first file in public/icons whose name matches `want` and not `not`
+function findIcon(want, not) {
+  const f = ICON_FILES.find((n) => IMG_RE.test(n) && want.test(n.toLowerCase()) && !(not && not.test(n.toLowerCase())));
+  return f ? `${BASE}icons/${encodeURIComponent(f)}` : `${BASE}icons/__missing__.png`;
 }
-const BOUNDS = computeBounds();
+const MUTED_RE = /mute|muted|off|silent|slash/;
+const ART = {
+  home: findIcon(/home/),
+  retry: findIcon(/retry|restart|reset|replay|again|refresh/),
+  music: findIcon(/music|sound|audio|note|speaker/, MUTED_RE),
+  musicMuted: findIcon(new RegExp("(music|sound|audio|note|speaker).*(" + MUTED_RE.source + ")|(" + MUTED_RE.source + ").*(music|sound|audio|note|speaker)|^(" + MUTED_RE.source + ")")),
+  share: findIcon(/share/),
+  save: findIcon(/save|download/),
+  questionBanner: findIcon(/question|qbg|q[-_ ]?bg|prompt|brown|kraft/, /option|lavender/),
+  optionBanner: findIcon(/option|lavender|answer|choice|purple/, /click|hover|active|select/),
+  optionBannerActive: findIcon(/(click|hover|active|select).*option|option.*(click|hover|active|select)/),
+  continueBtn: findIcon(/continue|next/),
+  aboutFlowers: findIcon(/aboutthisgame|about.*flower/),
+};
 
-function computeResult(answers) {
-  const raw = {};
-  DIMENSIONS.forEach((d) => (raw[d] = 0));
-  QUESTIONS.forEach((q) => {
-    const chosen = answers[q.id];
-    if (!chosen) return;
-    const opt = q.options.find((o) => o.id === chosen);
-    if (!opt) return;
-    DIMENSIONS.forEach((d) => (raw[d] += opt.scores[d] || 0));
-  });
+// true once the image has loaded; false if it is missing
+function useImageOk(src) {
+  const [ok, setOk] = useState(false);
+  useEffect(() => {
+    let live = true;
+    const im = new Image();
+    im.onload = () => live && setOk(true);
+    im.onerror = () => live && setOk(false);
+    im.src = src;
+    return () => { live = false; };
+  }, [src]);
+  return ok;
+}
 
-  const scaled = {};
-  DIMENSIONS.forEach((d) => {
-    const { min, max } = BOUNDS[d];
-    const span = max - min;
-    scaled[d] = span === 0 ? 5.5 : 1 + ((raw[d] - min) / span) * 9;
-  });
+// image sticker with a fallback child if the file isn't there
+function Art({ src, alt = "", className, fallback }) {
+  const ok = useImageOk(src);
+  return ok ? <img className={className} src={src} alt={alt} draggable={false} /> : fallback || null;
+}
+const MUSIC_VOLUME = 0.25;
+const MUSIC_KEY = "flower-music-muted";
 
-  const distances = FLOWERS.map((f) => {
-    let sumSq = 0;
-    DIMENSIONS.forEach((d) => {
-      const diff = scaled[d] - f.target[d];
-      sumSq += diff * diff;
+function readMuted() {
+  try { return localStorage.getItem(MUSIC_KEY) === "1"; } catch { return false; }
+}
+
+function useMusic() {
+  const audioRef = useRef(null);
+  const [muted, setMuted] = useState(readMuted);
+  const [available, setAvailable] = useState(true);
+  const wasPlaying = useRef(false);
+
+  useEffect(() => {
+    const a = new Audio(MUSIC_SRC);
+    a.loop = true;
+    a.volume = MUSIC_VOLUME;
+    a.preload = "auto";
+    a.addEventListener("error", () => setAvailable(false)); // file missing -> hide the button
+    audioRef.current = a;
+    const onVis = () => {
+      if (document.hidden) { wasPlaying.current = !a.paused; a.pause(); }
+      else if (wasPlaying.current && !readMuted()) a.play().catch(() => {});
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => { document.removeEventListener("visibilitychange", onVis); a.pause(); };
+  }, []);
+
+  // call from a click handler (a user gesture) to be allowed to start audio
+  const start = useCallback(() => {
+    const a = audioRef.current;
+    if (a && !readMuted()) a.play().catch(() => {});
+  }, []);
+
+  const toggle = useCallback(() => {
+    const a = audioRef.current;
+    setMuted((m) => {
+      const next = !m;
+      try { localStorage.setItem(MUSIC_KEY, next ? "1" : "0"); } catch {}
+      if (a) { if (next) a.pause(); else a.play().catch(() => {}); }
+      return next;
     });
-    return { flower: f, distance: Math.sqrt(sumSq) };
-  }).sort((a, b) => a.distance - b.distance);
+  }, []);
 
-  // deterministic tie-breaker when the top two are very close
-  if (distances.length > 1 && Math.abs(distances[0].distance - distances[1].distance) < 0.35) {
-    const [first, second] = distances;
-    let bestDim = null;
-    let bestGap = -1;
-    DIMENSIONS.forEach((d) => {
-      const gap = Math.abs(first.flower.target[d] - second.flower.target[d]);
-      if (gap > bestGap) {
-        bestGap = gap;
-        bestDim = d;
-      }
-    });
-    const firstCloser = Math.abs(scaled[bestDim] - first.flower.target[bestDim]) <=
-      Math.abs(scaled[bestDim] - second.flower.target[bestDim]);
-    if (!firstCloser) return second.flower;
-    return first.flower;
-  }
-
-  return distances[0].flower;
+  return { muted, available, start, toggle };
 }
 
 /* ---------------------------------------------------------
-   4. DECORATIVE BITS
+   ICONS (inline SVG so they're crisp and recolourable)
+--------------------------------------------------------- */
+const HomeIcon = () => (<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 3l9 8" /><path d="M5 10v10h5v-6h4v6h5V10" /></svg>);
+const RestartIcon = () => (<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 3-6.2" /><path d="M4 4v5h5" /></svg>);
+const NoteIcon = () => (<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l10-2v12" /><circle cx="6.5" cy="18" r="2.5" /><circle cx="16.5" cy="16" r="2.5" /></svg>);
+const ShareIcon = () => (<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.6" /><circle cx="18" cy="5.5" r="2.6" /><circle cx="18" cy="18.5" r="2.6" /><path d="m8.3 10.8 7.4-4M8.3 13.2l7.4 4" /></svg>);
+
+// A sticker button: uses the PNG if present, else the drawn icon on a pink blob.
+function StickerBtn({ art, artAlt, onClick, label, tip, icon, muted, pressed }) {
+  const ok = useImageOk(art);
+  return (
+    <button
+      className={ok ? "sticker-btn" : `icon-btn ${muted ? "icon-btn-muted" : ""}`}
+      onClick={onClick}
+      aria-label={label}
+      aria-pressed={pressed}
+      title={tip}
+    >
+      {ok ? <img src={art} alt="" draggable={false} /> : icon}
+    </button>
+  );
+}
+
+function MusicButton({ music }) {
+  if (!music.available) return null;
+  return (
+    <StickerBtn
+      art={music.muted ? ART.musicMuted : ART.music}
+      onClick={music.toggle}
+      label={music.muted ? "Play music" : "Mute music"}
+      tip={music.muted ? "Play music" : "Mute music"}
+      pressed={!music.muted}
+      muted={music.muted}
+      icon={<NoteIcon />}
+    />
+  );
+}
+
+function UtilityBar({ music, onHome, onRestart }) {
+  return (
+    <div className="util-bar">
+      <div className="util-left">
+        <StickerBtn art={ART.home} onClick={onHome} label="Home" tip="Home" icon={<HomeIcon />} />
+        <StickerBtn art={ART.retry} onClick={onRestart} label="Start over" tip="Start over" icon={<RestartIcon />} />
+      </div>
+      <MusicButton music={music} />
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------
+   SHARE — phones get the system share sheet (WhatsApp, Instagram,
+   Messages…); desktop gets our own pop-up with share links.
 --------------------------------------------------------- */
 function downloadImage(url, filename) {
   const a = document.createElement("a");
@@ -286,9 +178,75 @@ function downloadImage(url, filename) {
   document.body.removeChild(a);
 }
 
+const FLOWER_EMOJI = { Sunflower: "🌻", Rose: "🌹", Orchid: "🌸", Hydrangea: "💐", Chrysanthemum: "🌼" };
+const GAME_URL = () => new URL(BASE, window.location.origin).href;
+
+function shareMessage(flower) {
+  const article = /^[aeiou]/i.test(flower.name) ? "an" : "a";
+  const emoji = FLOWER_EMOJI[flower.name] || "🌷";
+  return `Hey! I'm ${article} ${flower.name} ${emoji} Which flower are you? Find out with The Flower Within, a fun little quiz that reveals the flower hiding in your personality.`;
+}
+
+const isTouchDevice = () => window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+
+// opens the system share sheet; returns true if it was shown (or the user cancelled it)
+async function nativeShare(flower, mobile) {
+  if (!navigator.share) return false;
+  const text = shareMessage(flower);
+  const url = GAME_URL();
+  try {
+    const imgUrl = mobile ? flower.mobileSaveImage : flower.saveImage;
+    const blob = await (await fetch(imgUrl)).blob();
+    const file = new File([blob], `${flower.name}-The-Flower-Within.png`, { type: "image/png" });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: "The Flower Within", text: `${text} ${url}` });
+      return true;
+    }
+    await navigator.share({ title: "The Flower Within", text, url });
+    return true;
+  } catch (e) {
+    return !!(e && e.name === "AbortError"); // user closed the sheet
+  }
+}
+
+const SHARE_TARGETS = [
+  { id: "whatsapp", label: "WhatsApp", href: (t, u) => `https://wa.me/?text=${encodeURIComponent(`${t} ${u}`)}` },
+  { id: "telegram", label: "Telegram", href: (t, u) => `https://t.me/share/url?url=${encodeURIComponent(u)}&text=${encodeURIComponent(t)}` },
+  { id: "x", label: "X", href: (t, u) => `https://twitter.com/intent/tweet?text=${encodeURIComponent(t)}&url=${encodeURIComponent(u)}` },
+  { id: "facebook", label: "Facebook", href: (t, u) => `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(u)}&quote=${encodeURIComponent(t)}` },
+  { id: "email", label: "Email", href: (t, u) => `mailto:?subject=${encodeURIComponent("Which flower are you?")}&body=${encodeURIComponent(`${t}
+
+${u}`)}` },
+];
+
+function ShareModal({ flower, mobile, onClose }) {
+  const [copied, setCopied] = useState(false);
+  const text = shareMessage(flower);
+  const url = GAME_URL();
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(`${text} ${url}`); setCopied(true); setTimeout(() => setCopied(false), 1800); } catch { /* clipboard blocked */ }
+  };
+  return (
+    <Modal onClose={onClose}>
+      <h2 className="learn-more-title">Share your flower</h2>
+      <p className="share-preview">{text} <span className="share-url">{url}</span></p>
+      <div className="share-grid">
+        {SHARE_TARGETS.map((t) => (
+          <a key={t.id} className={`share-target share-${t.id}`} href={t.href(text, url)} target="_blank" rel="noopener noreferrer">{t.label}</a>
+        ))}
+        <button className="share-target" onClick={copy}>{copied ? "Copied!" : "Copy message"}</button>
+        {navigator.share && <button className="share-target" onClick={() => nativeShare(flower, mobile)}>More…</button>}
+      </div>
+    </Modal>
+  );
+}
+
+/* ---------------------------------------------------------
+   SCREENS
+--------------------------------------------------------- */
 function EntryProgress({ total, current }) {
   return (
-    <div className="progress-row" role="status" aria-label={`Entry ${current + 1} of ${total}`}>
+    <div className="progress-row" role="status" aria-label={`Question ${current + 1} of ${total}`}>
       {Array.from({ length: total }).map((_, i) => (
         <span key={i} className={`progress-dot ${i <= current ? "progress-dot-filled" : ""}`} />
       ))}
@@ -296,82 +254,132 @@ function EntryProgress({ total, current }) {
   );
 }
 
-/* ---------------------------------------------------------
-   5. SCREENS
---------------------------------------------------------- */
 function CoverScreen({ onBegin, onLearnMore }) {
+  const [pressed, setPressed] = useState(false);
+  const press = () => {
+    if (pressed) return;
+    setPressed(true);
+    const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    setTimeout(() => { setPressed(false); onLearnMore(); }, reduce ? 0 : 420);
+  };
+  const begin = (cls) => (
+    <button className={`hotspot ${cls} ${pressed ? "is-pressed" : ""}`} onClick={press} aria-label="Let's find out">
+      <span className="btn-face" aria-hidden="true"><span className="press-fx" /></span>
+    </button>
+  );
   return (
     <>
       <div className="image-page desktop-only">
         <img className="full-bleed-img" src={`${BASE}Home%20page.png`} alt="The Flower Within — every flower has a personality, which one is yours?" />
-        <button className="hotspot hotspot-begin" onClick={onBegin} aria-label="Let's find out" />
-        <button className="cover-about cover-about-desktop" onClick={onLearnMore}>About game</button>
+        {begin("hotspot-begin")}
+        <button className="hotspot hotspot-about" onClick={onLearnMore} aria-label="About game" />
       </div>
       <div className="image-page-mobile mobile-only">
         <img className="full-bleed-img" src={`${BASE}Homepage_Mobile.png`} alt="The Flower Within — every flower has a personality, which one is yours?" />
-        <button className="hotspot hotspot-begin-m" onClick={onBegin} aria-label="Let's find out" />
-        <button className="cover-about cover-about-mobile" onClick={onLearnMore}>About game</button>
+        {begin("hotspot-begin-m")}
+        <button className="hotspot hotspot-about-m" onClick={onLearnMore} aria-label="About game" />
       </div>
     </>
   );
 }
 
-function LearnMoreModal({ onClose }) {
+function Modal({ onClose, children, wide }) {
+  useEffect(() => {
+    const onKey = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
   return (
     <div className="learn-more-backdrop" onClick={onClose}>
-      <div className="learn-more-card" onClick={(e) => e.stopPropagation()}>
+      <div className={`learn-more-card ${wide ? "learn-more-wide" : ""}`} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
         <button className="learn-more-close" onClick={onClose} aria-label="Close">×</button>
-        <h2 className="learn-more-title">About this little game</h2>
-        <p>
-          The Flower Within is a personality quiz dressed up as a pressed-flower scrapbook.
-          Answer 15 quick, everyday questions and we'll match the way you naturally move
-          through the world to one of five flowers: Sunflower, Rose, Orchid, Hydrangea, or
-          Chrysanthemum: each with its own strengths, quirks, and the people it bonds with best.
-        </p>
-        <p>
-          It takes about three minutes, there are no right answers, and it isn't a scientific
-          assessment; just a small, fond mirror. Once you get your flower, you can save it and
-          come back to retake it any time.
-        </p>
+        {children}
       </div>
     </div>
   );
 }
 
+function InstructionsModal({ onClose, onContinue }) {
+  const contOk = useImageOk(ART.continueBtn);
+  const flowersOk = useImageOk(ART.aboutFlowers);
+  const flowers = Array.isArray(FLOWERS) ? FLOWERS : Object.values(FLOWERS);
+  return (
+    <Modal onClose={onClose} wide>
+      <h2 className="learn-more-title">About this game</h2>
+      <p>A little journey of self-discovery, wrapped in a pressed-flower scrapbook.</p>
+      <p>Answer {QUESTIONS_PER_RUN} short questions about your thoughts, preferences and everyday moments.</p>
+      <p>At the end, discover the flower that reflects your personality. Remember, there's no right or wrong answer, just a little fun and reflection.</p>
+      <ul className="howto-list">
+        <li>Take your time with each question.</li>
+        <li>Choose what feels most like you.</li>
+        <li>Trust your instincts.</li>
+        <li>Discover the flower within you!</li>
+      </ul>
+      {flowersOk ? (
+        <img className="about-flowers" src={ART.aboutFlowers} alt="Sunflower, rose, chrysanthemum, orchid and hydrangea" draggable={false} />
+      ) : (
+        <div className="archetype-row" aria-label="The five flowers">
+          {flowers.map((f) => (
+            <figure key={f.name} className="archetype">
+              <img src={f.image} alt="" draggable={false} />
+              <figcaption>{f.name}</figcaption>
+            </figure>
+          ))}
+        </div>
+      )}
+      {onContinue && (
+        <button className={contOk ? "continue-art" : "confirm-btn confirm-btn-primary continue-btn"} onClick={onContinue} autoFocus>
+          {contOk ? <img src={ART.continueBtn} alt="Continue" draggable={false} /> : "Continue ›"}
+        </button>
+      )}
+    </Modal>
+  );
+}
+
+function ConfirmLeaveModal({ onStay, onLeave, label }) {
+  return (
+    <Modal onClose={onStay}>
+      <h2 className="learn-more-title">Leave the quiz?</h2>
+      <p>Your answers so far will be cleared if you {label}.</p>
+      <div className="confirm-actions">
+        <button className="confirm-btn" onClick={onStay} autoFocus>Keep going</button>
+        <button className="confirm-btn confirm-btn-primary" onClick={onLeave}>Yes, {label}</button>
+      </div>
+    </Modal>
+  );
+}
+
 function QuestionScreen({ question, index, total, selected, onSelect, onBack }) {
   const [justSelected, setJustSelected] = useState(null);
-
-  const handleSelect = (optId) => {
-    setJustSelected(optId);
-    onSelect(question.id, optId);
-  };
-
+  const handleSelect = (optId) => { setJustSelected(optId); onSelect(question.id, optId); };
+  const isFirst = index === 0;
+  const qArt = useImageOk(ART.questionBanner);
+  const oArt = useImageOk(ART.optionBanner);
+  const oArtActive = useImageOk(ART.optionBannerActive);
+  const optStyle = oArt ? { "--opt-bg": `url("${ART.optionBanner}")`, "--opt-bg-active": `url("${oArtActive ? ART.optionBannerActive : ART.optionBanner}")` } : undefined;
   return (
     <div className="page question-page">
-      <div className="question-top-row">
-        <button className="btn-back" onClick={onBack} aria-label="Go back to previous entry">
-          ‹ Back
-        </button>
-        <span className="entry-label">
-          ENTRY {String(index + 1).padStart(2, "0")} / {total}
-        </span>
+      <button
+        className={`btn-back ${isFirst ? "btn-back-hidden" : ""}`}
+        onClick={onBack}
+        aria-label="Go back to the previous question"
+        tabIndex={isFirst ? -1 : 0}
+        aria-hidden={isFirst}
+      >
+        <span className="back-chev">‹</span> Previous
+      </button>
+      <div className="q-progress">
+        <span className="entry-label">QUESTION {String(index + 1).padStart(2, "0")} / {total}</span>
+        <EntryProgress total={total} current={index} />
       </div>
-      <EntryProgress total={total} current={index} />
-
-      <div className="question-header">
+      <div className={`question-header ${qArt ? "has-art" : ""}`} style={qArt ? { backgroundImage: `url(${ART.questionBanner})` } : undefined}>
         <h2 className="question-prompt">{question.prompt}</h2>
       </div>
-
       <div className="option-stack" role="group" aria-label={question.prompt}>
-        {question.options.map((opt) => {
+        {question.options.map((opt, i) => {
           const isSelected = selected === opt.id || justSelected === opt.id;
           return (
-            <button
-              key={opt.id}
-              className={`option-strip ${isSelected ? "option-selected" : ""}`}
-              onClick={() => handleSelect(opt.id)}
-              aria-pressed={isSelected}
-            >
+            <button key={opt.id} className={`option-strip opt-${i} ${oArt ? "has-art" : ""} ${oArt && oArtActive ? "has-active-art" : ""} ${isSelected ? "option-selected" : ""}`} style={optStyle} onClick={() => handleSelect(opt.id)} aria-pressed={isSelected}>
               <span className="option-letter">{opt.id.toUpperCase()}.</span>
               <span className="option-text">{opt.text}</span>
             </button>
@@ -382,93 +390,128 @@ function QuestionScreen({ question, index, total, selected, onSelect, onBack }) 
   );
 }
 
-function ResultScreen({ flower, onRestart, onHome }) {
-  const handleSave = () => downloadImage(flower.saveImage, `${flower.name}-The-Flower-Within.png`);
-  const handleSaveMobile = () => downloadImage(flower.mobileSaveImage, `${flower.name}-The-Flower-Within.png`);
+function ActionBtn({ art, label, onClick, icon, cls = "" }) {
+  const ok = useImageOk(art);
+  return (
+    <button className={ok ? `action-art ${cls}` : "confirm-btn confirm-btn-primary action-fallback"} onClick={onClick}>
+      {ok ? <img src={art} alt={label} draggable={false} /> : <>{icon}<span>{label}</span></>}
+    </button>
+  );
+}
 
+function ResultActions({ flower, mobile }) {
+  const url = mobile ? flower.mobileSaveImage : flower.saveImage;
+  const [showShare, setShowShare] = useState(false);
+  const share = async () => {
+    if (isTouchDevice() && (await nativeShare(flower, mobile))) return;
+    setShowShare(true);
+  };
+  return (
+    <div className="result-actions">
+      {showShare && <ShareModal flower={flower} mobile={mobile} onClose={() => setShowShare(false)} />}
+      <ActionBtn art={ART.save} label="Save Result" cls="action-save" icon={null} onClick={() => downloadImage(url, `${flower.name}-The-Flower-Within.png`)} />
+      <ActionBtn art={ART.share} label="Share Result" cls="action-share" icon={<ShareIcon />} onClick={share} />
+    </div>
+  );
+}
+
+function ResultScreen({ flower }) {
+  // The "Save" export artwork has no Home/Retry icons baked in — those are live buttons above the card.
   return (
     <>
       <div className="image-page desktop-only">
-        <img className="full-bleed-img" src={flower.image} alt={`You are a ${flower.name}!`} />
-        <button className="hotspot hotspot-save" onClick={handleSave} aria-label="Save" />
-        <button className="hotspot hotspot-home" onClick={onHome} aria-label="Home" />
-        <button className="hotspot hotspot-retry" onClick={onRestart} aria-label="Retry" />
+        <img className="full-bleed-img" src={flower.saveImage} alt={`You are a ${flower.name}!`} />
       </div>
       <div className="image-page-mobile mobile-only">
-        <img className="full-bleed-img" src={flower.mobileImage} alt={`You are a ${flower.name}!`} />
-        <button className="hotspot hotspot-save-m" onClick={handleSaveMobile} aria-label="Save" />
-        <button className="hotspot hotspot-home-m" onClick={onHome} aria-label="Home" />
-        <button className="hotspot hotspot-retry-m" onClick={onRestart} aria-label="Retry" />
+        <img className="full-bleed-img" src={flower.mobileSaveImage} alt={`You are a ${flower.name}!`} />
       </div>
     </>
   );
 }
 
 /* ---------------------------------------------------------
-   6. APP SHELL
+   APP SHELL
 --------------------------------------------------------- */
 export default function App() {
   const [screen, setScreen] = useState("cover"); // cover | question | result
+  const [questions, setQuestions] = useState(() => pickQuestions());
   const [answers, setAnswers] = useState({});
   const [qIndex, setQIndex] = useState(0);
-  const [showLearnMore, setShowLearnMore] = useState(false);
+  const [showHowTo, setShowHowTo] = useState(false);
+  const [confirm, setConfirm] = useState(null); // null | "home" | "restart"
+  const music = useMusic();
 
-  const result = useMemo(() => (screen === "result" ? computeResult(answers) : null), [screen, answers]);
+  const isMobile = () => window.matchMedia && window.matchMedia("(max-width: 640px)").matches;
+
+  const result = useMemo(() => (screen === "result" ? computeResult(answers, questions) : null), [screen, answers, questions]);
+
+  const reset = (next) => {
+    setQuestions(pickQuestions());
+    setAnswers({});
+    setQIndex(0);
+    setScreen(next);
+  };
+
+  const begin = () => { music.start(); reset("question"); };
 
   const handleSelect = (qid, optId) => {
-    setAnswers((prev) => ({ ...prev, [qid]: optId }));
+    const nextAnswers = { ...answers, [qid]: optId };
+    setAnswers(nextAnswers);
     const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const delay = reduce ? 0 : 180;
     setTimeout(() => {
-      if (qIndex < QUESTIONS.length - 1) {
-        setQIndex((i) => i + 1);
-      } else {
-        setScreen("result");
+      if (qIndex < questions.length - 1) { setQIndex((i) => i + 1); return; }
+      // last question: if the top two flowers are nearly tied, ask ONE bonus question (once)
+      if (questions.length === QUESTIONS_PER_RUN && rankFlowers(nextAnswers, questions).margin < TIE_MARGIN) {
+        const extra = pickTieBreaker(nextAnswers, questions);
+        if (extra) { setQuestions((qs) => [...qs, extra]); setQIndex((i) => i + 1); return; }
       }
-    }, delay);
+      setScreen("result");
+    }, reduce ? 0 : 180);
   };
 
-  const handleBack = () => {
-    if (qIndex === 0) {
-      setScreen("cover");
-    } else {
-      setQIndex((i) => i - 1);
-    }
-  };
+  const handleBack = () => setQIndex((i) => Math.max(0, i - 1));
 
-  const handleRestart = () => {
-    setAnswers({});
-    setQIndex(0);
-    setScreen("question");
+  const askLeave = (kind) => {
+    if (screen === "question" && Object.keys(answers).length > 0) setConfirm(kind);
+    else kind === "home" ? reset("cover") : reset("question");
   };
+  const doLeave = () => { const k = confirm; setConfirm(null); k === "home" ? reset("cover") : reset("question"); };
 
-  const handleHome = () => {
-    setAnswers({});
-    setQIndex(0);
-    setScreen("cover");
-  };
-
-  const currentQuestion = QUESTIONS[qIndex];
+  const currentQuestion = questions[qIndex];
+  const onCover = screen === "cover";
 
   return (
     <div className="app-root">
       <style>{CSS}</style>
       <div className="scrapbook-surface">
-        {screen === "cover" && <CoverScreen onBegin={() => setScreen("question")} onLearnMore={() => setShowLearnMore(true)} />}
-        {screen === "question" && (
-          <QuestionScreen
-            key={currentQuestion.id}
-            question={currentQuestion}
-            index={qIndex}
-            total={QUESTIONS.length}
-            selected={answers[currentQuestion.id]}
-            onSelect={handleSelect}
-            onBack={handleBack}
-          />
-        )}
-        {screen === "result" && result && <ResultScreen flower={result} onRestart={handleRestart} onHome={handleHome} />}
+        <div className="stage">
+          {onCover ? (
+            <div className="cover-music"><MusicButton music={music} /></div>
+          ) : (
+            <UtilityBar music={music} onHome={() => askLeave("home")} onRestart={() => askLeave("restart")} />
+          )}
+          {screen === "cover" && <CoverScreen onBegin={begin} onLearnMore={() => setShowHowTo(true)} />}
+          {screen === "question" && (
+            <QuestionScreen
+              key={currentQuestion.id}
+              question={currentQuestion}
+              index={qIndex}
+              total={questions.length}
+              selected={answers[currentQuestion.id]}
+              onSelect={handleSelect}
+              onBack={handleBack}
+            />
+          )}
+          {screen === "result" && result && (
+            <>
+              <ResultScreen flower={result} />
+              <ResultActions flower={result} mobile={isMobile()} />
+              </>
+          )}
+        </div>
       </div>
-      {showLearnMore && <LearnMoreModal onClose={() => setShowLearnMore(false)} />}
+      {showHowTo && <InstructionsModal onClose={() => setShowHowTo(false)} onContinue={() => { setShowHowTo(false); begin(); }} />}
+      {confirm && <ConfirmLeaveModal onStay={() => setConfirm(null)} onLeave={doLeave} label={confirm === "home" ? "go home" : "start over"} />}
       <footer className="site-footer">© Vanikalyani R 2026</footer>
     </div>
   );
@@ -548,7 +591,7 @@ const CSS = `
   cursor:pointer;
 }
 .hotspot:focus-visible{ outline:3px solid var(--slate); outline-offset:2px; }
-.hotspot-begin{ left:34%; top:61%; width:30%; height:10%; }
+.hotspot-begin{ left:34%; top:59.5%; width:30%; height:13%; }
 .hotspot-save{ left:91%; top:68%; width:9%; height:9%; }
 .hotspot-home{ left:91%; top:78%; width:9%; height:8.5%; }
 .hotspot-retry{ left:91%; top:87%; width:9%; height:9%; }
@@ -571,7 +614,7 @@ const CSS = `
 }
 .cover-about:hover{ color:var(--ink); }
 .cover-about:focus-visible{ outline:3px solid var(--slate); outline-offset:2px; }
-.cover-about-desktop{ left:38%; top:85%; width:24%; height:6%; font-size:17px; }
+.hotspot-about{ left:40%; top:84%; width:20%; height:7%; }
 
 /* ---- responsive: desktop vs mobile assets ---- */
 .desktop-only{ display:block; }
@@ -591,7 +634,7 @@ const CSS = `
   overflow:hidden;
 }
 .hotspot-begin-m{ left:25%; top:53.5%; width:49%; height:9%; }
-.cover-about-mobile{ left:30%; top:73%; width:40%; height:5%; font-size:16px; }
+.hotspot-about-m{ left:28%; top:72%; width:44%; height:5.5%; }
 .hotspot-save-m{ left:38%; top:84%; width:24%; height:8.5%; }
 .hotspot-home-m{ left:8%; top:96%; width:24%; height:4%; }
 .hotspot-retry-m{ left:68%; top:96%; width:24%; height:4%; }
@@ -637,8 +680,8 @@ const CSS = `
   background:none;
   color:var(--ink-soft);
   font-family:'Radley', monospace;
-  font-weight:600;
-  font-size:14px;
+  font-weight:400;
+  font-size:16px;
   cursor:pointer;
   padding:9px 18px 9px 14px;
   min-height:40px;
@@ -705,23 +748,23 @@ const CSS = `
 }
 .entry-label{
   font-family:'Special Elite', monospace;
-  font-size:11px;
-  letter-spacing:0.14em;
+  font-size:14px;
+  letter-spacing:0.12em;
   color:var(--ink-soft);
-  opacity:0.75;
 }
 .progress-row{
   display:flex;
-  gap:5px;
+  gap:6px;
   margin:10px 0 22px;
+  justify-content:flex-end;
   flex-wrap:wrap;
 }
 .progress-dot{
-  width:7px; height:7px;
+  width:11px; height:11px;
   border-radius:50%;
-  background:var(--line);
+  background:#a8946a;
 }
-.progress-dot-filled{ background:#8a6a45; }
+.progress-dot-filled{ background:#6b4f2a; }
 
 .question-header{
   position:relative;
@@ -733,14 +776,14 @@ const CSS = `
 }
 .question-prompt{
   font-family:'Radley', sans-serif;
-  font-weight:700;
+  font-weight:400;
   font-size:24px;
-  line-height:1.35;
+  line-height:1.3;
   text-align:center;
   margin:0;
   color:#2c2013;
 }
-@media (max-width:480px){ .question-prompt{ font-size:19px; } }
+@media (max-width:640px){ .question-prompt{ font-size:18px; } }
 
 .option-stack{
   display:flex;
@@ -759,7 +802,7 @@ const CSS = `
   gap:10px;
   cursor:pointer;
   font-family:'Radley', sans-serif;
-  font-size:16px;
+  font-size:22px;
   color:#241c2c;
   clip-path:polygon(0% 0%,96% 0%,100% 18%,97% 34%,100% 50%,96% 66%,100% 82%,97% 100%,0% 100%);
   box-shadow:0 2px 0 rgba(47,38,32,0.06);
@@ -782,4 +825,143 @@ const CSS = `
   flex-shrink:0;
 }
 .option-text{ line-height:1.4; }
+@media (max-width:640px){ .option-strip{ font-size:17px; padding:14px 26px 14px 18px; } }
+
+.btn-back-hidden{ visibility:hidden; }
+
+/* ---- stage: utility bar + card (+ share) ---- */
+.stage{ width:100%; max-width:1040px; display:flex; flex-direction:column; align-items:center; gap:14px; position:relative; }
+.stage > .page, .stage > .image-page, .stage > .image-page-mobile{ align-self:center; }
+.util-bar{ width:100%; display:flex; justify-content:space-between; align-items:center; }
+.util-left{ display:flex; gap:6px; }
+.icon-btn{
+  position:relative; width:58px; height:58px; border:none; cursor:pointer;
+  background:#d6bfb2; border-radius:56% 44% 52% 48% / 48% 54% 46% 52%;
+  display:inline-flex; align-items:center; justify-content:center; padding:0;
+  transition:transform .12s ease, background .12s ease;
+}
+.icon-btn:hover{ transform:rotate(-4deg) scale(1.05); }
+.icon-btn:focus-visible{ outline:3px solid var(--slate); outline-offset:3px; }
+.icon-btn svg{ width:34px; height:34px; stroke:#1d1612; fill:none; stroke-width:2.4; stroke-linecap:round; stroke-linejoin:round; }
+.icon-btn-muted{ background:#aaa6a0; }
+.icon-btn-muted::after{ content:""; position:absolute; left:8px; right:8px; top:50%; height:2.5px; background:#1d1612; transform:rotate(-38deg); border-radius:2px; }
+.share-wrap{ display:flex; flex-direction:column; align-items:center; gap:4px; margin-top:4px; }
+.share-label{ font-family:'Radley',serif; font-size:18px; color:#2c2013; }
+.cover-music{ position:absolute; top:-6px; right:0; z-index:3; }
+@media (max-width:640px){
+  .icon-btn{ width:48px; height:48px; }
+  .icon-btn svg{ width:28px; height:28px; }
+}
+
+
+/* ---- user artwork (public/icons) ---- */
+.sticker-btn{ background:none; border:none; padding:0; cursor:pointer; position:relative; display:inline-flex; transition:transform .12s ease; }
+.sticker-btn img{ display:block; height:68px; width:auto; pointer-events:none; user-select:none; }
+.sticker-btn:hover{ transform:rotate(-4deg) scale(1.05); }
+.sticker-btn:focus-visible{ outline:3px solid var(--slate); outline-offset:3px; }
+.question-header.has-art, .option-strip.has-art{
+  background-color:transparent; background-size:100% 100%; background-repeat:no-repeat; clip-path:none; box-shadow:none;
+}
+.option-strip.has-art{ background-image:var(--opt-bg); }
+.option-strip.has-art:hover, .option-strip.has-art:focus-visible, .option-strip.has-art.option-selected{
+  background-color:transparent; background-image:var(--opt-bg-active); filter:brightness(0.93) saturate(1.15); box-shadow:none;
+}
+.option-strip.has-active-art:hover, .option-strip.has-active-art:focus-visible, .option-strip.has-active-art.option-selected{ filter:none; }
+.result-actions{ display:flex; gap:28px; justify-content:center; align-items:center; flex-wrap:wrap; margin-top:4px; }
+.action-art{ background:none; border:none; padding:0; cursor:pointer; transition:transform .12s ease; }
+.action-art img{ display:block; height:72px; width:auto; }
+/* the two PNGs have different transparent padding (save 256x63, share 241x84);
+   size each so the visible paper strip is 46px tall, and trim the padding with negative margins */
+.action-save img{ height:58px; margin:-6.4px -8.2px -5.5px -10.1px; }
+.action-share img{ height:78.9px; margin:-16.9px -3.8px -15.9px -4.7px; }
+.action-art:hover{ transform:rotate(-2deg) scale(1.04); }
+.action-art:focus-visible{ outline:3px solid var(--slate); outline-offset:3px; }
+.action-fallback{ display:inline-flex; align-items:center; gap:8px; font-size:18px; padding:14px 26px; }
+.action-fallback svg{ width:22px; height:22px; stroke:#fff; fill:none; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; }
+
+/* ---- instructions pop-up ---- */
+.learn-more-wide{ max-width:585px; }
+.learn-more-wide .learn-more-title{ font-family:'Radley',serif; font-weight:400; }
+.learn-more-wide p{ font-family:'Radley',serif; font-size:15px; line-height:1.5; margin:0 0 10px; }
+.howto-list{ margin:0 0 14px; padding-left:20px; font-family:'Radley',serif; font-size:15px; line-height:1.5; color:var(--ink-soft); }
+.archetype-row{ display:flex; gap:8px; justify-content:space-between; margin:6px 0 16px; }
+.archetype{ flex:1; margin:0; text-align:center; min-width:0; }
+.archetype img{ width:100%; height:64px; object-fit:contain; }
+.archetype figcaption{ font-family:'Radley',serif; font-size:11px; color:var(--ink-soft); margin-top:2px; }
+.continue-art{ display:block; margin:0 auto; background:none; border:none; padding:0; cursor:pointer; transition:transform .12s ease; }
+.continue-art img{ display:block; height:44px; width:auto; }
+.continue-art:hover{ transform:rotate(-1deg) scale(1.03); }
+.continue-art:focus-visible{ outline:3px solid var(--slate); outline-offset:3px; }
+.about-flowers{ display:block; width:100%; max-width:475px; height:auto; margin:4px auto 18px; }
+.continue-btn{ display:block; margin:0 auto; font-size:18px; padding:12px 28px; }
+
+
+/* ---- "Let's find out" press micro-interaction ----
+   .btn-face is a crop of the cover artwork sitting exactly over the painted button,
+   so moving it moves the button itself; the hotspot's own fill hides the original underneath,
+   and mix-blend-mode:darken makes the crop's plain paper vanish so only the button shows. */
+.hotspot-begin{ background:#f4f1e8; }
+.hotspot-begin-m{ background:#f5efe5; }
+.btn-face{
+  position:absolute; inset:0; display:block; background-repeat:no-repeat;
+  transition:transform .15s ease; transform-origin:50% 55%; mix-blend-mode:darken;
+}
+.hotspot-begin .btn-face{ background-image:url("${BASE}Home%20page.png"); background-size:333.333% 769.23%; background-position:48.571% 68.391%; }
+/* mobile artwork is letterboxed inside its box (863x1598 image in an 853/1844 frame) */
+.hotspot-begin-m .btn-face{ background-image:url("${BASE}Homepage_Mobile.png"); background-size:204.08% 951.7%; background-position:49.02% 60.44%; }
+.hotspot-begin:hover .btn-face, .hotspot-begin-m:hover .btn-face{
+  transform:translateY(-3px) rotate(-1deg) scale(1.03);
+}
+.press-fx{ position:absolute; inset:22% 14%; border-radius:6px; pointer-events:none; opacity:0; }
+.hotspot.is-pressed .btn-face{ animation:btnPress .42s cubic-bezier(.3,.7,.4,1); }
+.hotspot.is-pressed .press-fx{ animation:btnRipple .42s ease-out; }
+@keyframes btnPress{
+  0%{ transform:translateY(-3px) rotate(-1deg) scale(1.03); }
+  30%{ transform:translateY(3px) rotate(0deg) scale(.94); }
+  65%{ transform:translateY(-2px) rotate(-.5deg) scale(1.02); }
+  100%{ transform:none; }
+}
+@keyframes btnRipple{
+  0%{ opacity:.55; background:rgba(177,96,74,.22); box-shadow:0 0 0 0 rgba(177,96,74,.4); }
+  100%{ opacity:0; background:rgba(177,96,74,0); box-shadow:0 0 0 26px rgba(177,96,74,0); }
+}
+@media (prefers-reduced-motion:reduce){ .hotspot.is-pressed .btn-face, .hotspot.is-pressed .press-fx{ animation:none; } }
+
+/* ---- question screen: pixel layout from the Figma frame (card 1040 x 585) ---- */
+@media (min-width:641px){
+  .question-page{ container-type:inline-size; padding:0; display:block; max-width:1040px; aspect-ratio:1040/585; overflow:hidden; }
+  .question-page > *{ --u:calc(100cqw / 1040); position:absolute; margin:0; }
+  .question-page .btn-back{ left:calc(var(--u)*113); top:calc(var(--u)*100); min-height:0; padding:0 calc(var(--u)*10); font-size:calc(var(--u)*18); }
+  .question-page .q-progress{ right:calc(var(--u)*114); top:calc(var(--u)*92); display:flex; flex-direction:column; align-items:flex-end; gap:calc(var(--u)*12); }
+  .question-page .entry-label{ font-size:calc(var(--u)*14); }
+  .question-page .progress-row{ margin:0; gap:calc(var(--u)*7); flex-wrap:nowrap; }
+  .question-page .progress-dot{ width:calc(var(--u)*13); height:calc(var(--u)*13); }
+  .question-page .question-header{
+    left:calc(var(--u)*81); top:calc(var(--u)*139); width:calc(var(--u)*855); height:calc(var(--u)*98);
+    padding:0 calc(var(--u)*55); box-sizing:border-box; display:flex; align-items:center; justify-content:center;
+  }
+  .question-page .question-prompt{ font-size:calc(var(--u)*24); line-height:1.2; }
+  .question-page .option-stack{ position:absolute; inset:0; pointer-events:none; display:block; }
+  .question-page .option-strip{
+    position:absolute; pointer-events:auto; left:calc(var(--u)*90); width:calc(var(--u)*786); height:calc(var(--u)*81);
+    padding:0 0 0 calc(var(--u)*60); align-items:center; font-size:calc(var(--u)*22); box-sizing:border-box;
+  }
+  .question-page .opt-0{ top:calc(var(--u)*252); }
+  .question-page .opt-1{ top:calc(var(--u)*329); }
+  .question-page .opt-2{ top:calc(var(--u)*406); }
+}
+.back-chev{ font-size:1.25em; line-height:1; }
+
+/* ---- leave-quiz confirm ---- */
+.share-preview{ font-family:'Radley',serif; font-size:15px; line-height:1.5; background:#fbf7ef; border:1px dashed #d6bfb2; border-radius:6px; padding:10px 12px; }
+.share-url{ color:var(--slate); word-break:break-all; }
+.share-grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(120px,1fr)); gap:10px; margin-top:16px; }
+.share-target{ display:flex; align-items:center; justify-content:center; font-family:'Radley',serif; font-size:16px; padding:10px 12px; border:none; border-radius:6px; cursor:pointer; background:#d6bfb2; color:var(--ink); text-decoration:none; transition:transform .12s ease, filter .12s ease; }
+.share-target:hover{ transform:translateY(-1px); filter:brightness(.95); }
+.share-target:focus-visible{ outline:3px solid var(--slate); outline-offset:2px; }
+.share-whatsapp{ background:#25d366; color:#08321a; }
+.confirm-actions{ display:flex; gap:12px; margin-top:20px; justify-content:flex-end; }
+.confirm-btn{ font-family:'Radley',serif; font-size:16px; padding:10px 18px; border:none; border-radius:6px; cursor:pointer; background:#d6bfb2; color:var(--ink); }
+.confirm-btn-primary{ background:var(--rust); color:#fff; }
+.confirm-btn:focus-visible{ outline:3px solid var(--slate); outline-offset:2px; }
 `;
